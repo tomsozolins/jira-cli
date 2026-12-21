@@ -35,3 +35,4 @@ When a change touches `go.mod` or `go.sum`, update `vendorHash` in `flake.nix`.
 |---|---|---|---|
 | https://github.com/tomsozolins/jira-cli/pull/1 | Nix flake, `.envrc`, dev shell, this file | - | never (fork setup) |
 | https://github.com/tomsozolins/jira-cli/pull/1 | Go dependencies at their latest versions (`go get -u -t ./...`) | - | upstream `go.mod` has the same or newer versions |
+| https://github.com/tomsozolins/jira-cli/pull/2 | `jira issue worklog list`, `edit`, `delete` | https://github.com/ankitpokhrel/jira-cli/pull/908 | upstream has worklog list, edit, and delete |
