@@ -14,3 +14,13 @@ vendor/
 /.gocache
 
 .vscode/
+
+# Dev shell (direnv, Go caches)
+.direnv/
+.env
+.gopath/
+.golangci-cache/
+
+# Nix build artifacts
+/result
+/result-*
