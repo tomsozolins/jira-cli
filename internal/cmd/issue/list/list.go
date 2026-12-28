@@ -92,6 +92,9 @@ func loadList(cmd *cobra.Command, args []string) {
 	debug, err := cmd.Flags().GetBool("debug")
 	cmdutil.ExitIfError(err)
 
+	plain, err := cmd.Flags().GetBool("plain")
+	cmdutil.ExitIfError(err)
+
 	pk, err := cmd.Flags().GetString("parent")
 	cmdutil.ExitIfError(err)
 
@@ -99,13 +102,10 @@ func loadList(cmd *cobra.Command, args []string) {
 	cmdutil.ExitIfError(err)
 
 	if len(args) > 0 {
-		searchQuery := fmt.Sprintf(`text ~ %q`, strings.Join(args, " "))
-
 		jqlFlag, err := cmd.Flags().GetString("jql")
 		cmdutil.ExitIfError(err)
-		if jqlFlag != "" {
-			searchQuery = fmt.Sprintf(`%s AND %s`, jqlFlag, searchQuery)
-		}
+
+		searchQuery := textSearchQuery(strings.Join(args, " "), jqlFlag)
 		cmdutil.ExitIfError(cmd.Flags().Set("jql", searchQuery))
 	}
 
@@ -128,8 +128,10 @@ func loadList(cmd *cobra.Command, args []string) {
 	cmdutil.ExitIfError(err)
 
 	if len(issues) == 0 {
-		fmt.Println()
-		cmdutil.Failed("No result found for given query in project %q", project)
+		if !plain {
+			fmt.Println()
+			cmdutil.Failed("No result found for given query in project %q", project)
+		}
 		return
 	}
 
@@ -140,9 +142,6 @@ func loadList(cmd *cobra.Command, args []string) {
 		outputRawJSON(issues)
 		return
 	}
-
-	plain, err := cmd.Flags().GetBool("plain")
-	cmdutil.ExitIfError(err)
 
 	delimiter, err := cmd.Flags().GetString("delimiter")
 	cmdutil.ExitIfError(err)
@@ -206,6 +205,15 @@ func outputRawJSON(issues []*jira.Issue) {
 		return
 	}
 	fmt.Println(string(data))
+}
+
+// textSearchQuery constructs a free-text search query, and combines it with the raw jql if there is any.
+func textSearchQuery(text, rawJQL string) string {
+	q := fmt.Sprintf(`text ~ %q`, text)
+	if rawJQL == "" {
+		return q
+	}
+	return fmt.Sprintf(`(%s) AND %s`, rawJQL, q)
 }
 
 // SetFlags sets flags supported by a list command.

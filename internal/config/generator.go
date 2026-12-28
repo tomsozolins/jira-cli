@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -32,6 +33,8 @@ const (
 )
 
 var (
+	errInvalidURL = errors.New("not a valid URL")
+
 	// ErrSkip is returned when a user skips the config generation.
 	ErrSkip = fmt.Errorf("skipping config generation")
 	// ErrUnexpectedResponseFormat is returned if the response data is in unexpected format.
@@ -71,6 +74,7 @@ type JiraCLIConfig struct {
 	Board        string
 	Force        bool
 	Insecure     bool
+	ScopedToken  *bool
 	MTLS         JiraCLIMTLSConfig
 }
 
@@ -80,6 +84,7 @@ type JiraCLIConfigGenerator struct {
 	value  struct {
 		installation string
 		server       string
+		browseServer string
 		version      struct {
 			major, minor, patch int
 		}
@@ -154,6 +159,9 @@ func (c *JiraCLIConfigGenerator) Generate() (string, error) {
 	if err := c.configureInstallationType(); err != nil {
 		return "", err
 	}
+	if err := c.configureCloudTokenType(cmdutil.StdinIsTerminal()); err != nil {
+		return "", err
+	}
 
 	if c.value.installation == jira.InstallationTypeLocal {
 		if err := c.configureLocalAuthType(); err != nil {
@@ -219,6 +227,36 @@ func (c *JiraCLIConfigGenerator) configureInstallationType() error {
 
 		c.value.installation = installation
 	}
+
+	if c.usrCfg.ScopedToken != nil && *c.usrCfg.ScopedToken && c.value.installation != jira.InstallationTypeCloud {
+		return fmt.Errorf("--scoped-token can only be used with a Jira Cloud installation")
+	}
+	return nil
+}
+
+func (c *JiraCLIConfigGenerator) configureCloudTokenType(interactive bool) error {
+	if c.value.installation != jira.InstallationTypeCloud || c.usrCfg.ScopedToken != nil || !interactive {
+		return nil
+	}
+
+	const (
+		classicToken = "Classic"
+		scopedToken  = "Scoped"
+	)
+
+	tokenType := classicToken
+	prompt := &survey.Select{
+		Message: "API token type:",
+		Help:    "Scoped API tokens use the Atlassian API gateway. Classic API tokens use your Jira site URL.",
+		Options: []string{classicToken, scopedToken},
+		Default: classicToken,
+	}
+	if err := survey.AskOne(prompt, &tokenType); err != nil {
+		return err
+	}
+
+	isScopedToken := tokenType == scopedToken
+	c.usrCfg.ScopedToken = &isScopedToken
 
 	return nil
 }
@@ -318,18 +356,12 @@ func (c *JiraCLIConfigGenerator) configureServerAndLoginDetails() error {
 				Help:    "This is a link to your jira server, eg: https://company.atlassian.net",
 			},
 			Validate: func(val interface{}) error {
-				errInvalidURL := fmt.Errorf("not a valid URL")
-
 				str, ok := val.(string)
 				if !ok {
 					return errInvalidURL
 				}
-				u, err := url.Parse(str)
-				if err != nil || u.Scheme == "" || u.Host == "" {
-					return errInvalidURL
-				}
-				if u.Scheme != "http" && u.Scheme != "https" {
-					return errInvalidURL
+				if _, err := parseServerURL(str); err != nil {
+					return err
 				}
 
 				return nil
@@ -410,7 +442,33 @@ func (c *JiraCLIConfigGenerator) configureServerAndLoginDetails() error {
 		}
 	}
 
+	if err := c.configureScopedToken(); err != nil {
+		return err
+	}
 	return c.verifyLoginDetails(c.value.server, c.value.login)
+}
+
+func (c *JiraCLIConfigGenerator) configureScopedToken() error {
+	if c.usrCfg.ScopedToken == nil || !*c.usrCfg.ScopedToken {
+		return nil
+	}
+
+	browseServer := strings.TrimRight(strings.TrimSpace(c.value.server), "/")
+	serverURL, err := parseServerURL(browseServer)
+	if err != nil {
+		return fmt.Errorf("invalid Jira server URL: %w", err)
+	}
+
+	c.jiraClient = jira.NewClient(jira.Config{Server: serverURL.String()})
+	cloudID, err := c.jiraClient.CloudID()
+	if err != nil {
+		return fmt.Errorf("unable to fetch Jira Cloud ID: %w", err)
+	}
+
+	c.value.browseServer = browseServer
+	c.value.server = fmt.Sprintf("https://api.atlassian.com/ex/jira/%s", url.PathEscape(cloudID))
+
+	return nil
 }
 
 func (c *JiraCLIConfigGenerator) verifyLoginDetails(server, login string) error {
@@ -419,9 +477,18 @@ func (c *JiraCLIConfigGenerator) verifyLoginDetails(server, login string) error 
 
 	server = strings.TrimRight(server, "/")
 
+	var apiToken string
+	if c.value.browseServer != "" {
+		apiToken = api.GetAPIToken(jira.Config{
+			Server: c.value.browseServer,
+			Login:  login,
+		})
+	}
+
 	c.jiraClient = api.Client(jira.Config{
 		Server:   server,
 		Login:    login,
+		APIToken: apiToken,
 		Insecure: &c.usrCfg.Insecure,
 		AuthType: &c.value.authType,
 		Debug:    viper.GetBool("debug"),
@@ -755,6 +822,9 @@ func (c *JiraCLIConfigGenerator) write(path string) (string, error) {
 
 	config.Set("installation", c.value.installation)
 	config.Set("server", c.value.server)
+	if c.value.browseServer != "" {
+		config.Set("browse_server", c.value.browseServer)
+	}
 	config.Set("login", c.value.login)
 	config.Set("project", c.value.project)
 	config.Set("epic", c.value.epic)
@@ -875,4 +945,15 @@ func create(file string) error {
 	defer func() { _ = f.Close() }()
 
 	return err
+}
+
+func parseServerURL(server string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(server))
+	if err != nil {
+		return nil, errInvalidURL
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, errInvalidURL
+	}
+	return u, nil
 }

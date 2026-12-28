@@ -120,14 +120,16 @@ type Config struct {
 
 // Client is a jira client.
 type Client struct {
-	transport http.RoundTripper
-	insecure  bool
-	server    string
-	login     string
-	authType  *AuthType
-	token     string
-	timeout   time.Duration
-	debug     bool
+	transport       http.RoundTripper
+	insecure        bool
+	server          string
+	login           string
+	authType        *AuthType
+	token           string
+	timeout         time.Duration
+	connectTimeout  time.Duration
+	responseTimeout time.Duration
+	debug           bool
 }
 
 // ClientFunc decorates option for client.
@@ -154,8 +156,10 @@ func NewClient(c Config, opts ...ClientFunc) *Client {
 			InsecureSkipVerify: client.insecure,
 		},
 		DialContext: (&net.Dialer{
-			Timeout: client.timeout,
+			Timeout: client.connectTimeout,
 		}).DialContext,
+		TLSHandshakeTimeout:   client.connectTimeout,
+		ResponseHeaderTimeout: client.responseTimeout,
 	}
 
 	if c.AuthType != nil && *c.AuthType == AuthTypeMTLS {
@@ -219,10 +223,27 @@ func (rt *cfAccessRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 	return rt.rt.RoundTrip(req)
 }
 
-// WithTimeout is a functional opt to attach timeout to the client.
+// WithTimeout is a functional opt to limit the time allowed for a request to
+// complete, including waiting for and reading the server's response.
 func WithTimeout(to time.Duration) ClientFunc {
 	return func(c *Client) {
 		c.timeout = to
+	}
+}
+
+// WithConnectTimeout is a functional opt to limit the maximum time allowed to
+// establish a connection, including the TLS handshake.
+func WithConnectTimeout(to time.Duration) ClientFunc {
+	return func(c *Client) {
+		c.connectTimeout = to
+	}
+}
+
+// WithResponseTimeout is a functional opt to limit the time spent waiting
+// for the server to start responding once the request has been sent.
+func WithResponseTimeout(to time.Duration) ClientFunc {
+	return func(c *Client) {
+		c.responseTimeout = to
 	}
 }
 
@@ -236,6 +257,21 @@ func WithInsecureTLS(ins bool) ClientFunc {
 // Get sends GET request to v3 version of the jira api.
 func (c *Client) Get(ctx context.Context, path string, headers Header) (*http.Response, error) {
 	return c.request(ctx, http.MethodGet, c.server+baseURLv3+path, nil, headers)
+}
+
+// RequestRaw sends an HTTP request to a full Jira endpoint path.
+func (c *Client) RequestRaw(ctx context.Context, method, path string, body []byte, headers Header) (*http.Response, error) {
+	parsed, err := url.Parse(path)
+	if err != nil {
+		return nil, fmt.Errorf("jira: invalid API path: %w", err)
+	}
+	if parsed.IsAbs() || parsed.Host != "" || parsed.Opaque != "" || parsed.Path == "" {
+		return nil, fmt.Errorf("jira: API path must be a server-relative path")
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return c.request(ctx, method, c.server+path, body, headers)
 }
 
 // GetV2 sends GET request to v2 version of the jira api.
@@ -284,25 +320,37 @@ func (c *Client) DeleteV2(ctx context.Context, path string, headers Header) (*ht
 }
 
 func (c *Client) request(ctx context.Context, method, endpoint string, body []byte, headers Header) (*http.Response, error) {
-	var (
-		req *http.Request
-		res *http.Response
-		err error
-	)
-
-	req, err = http.NewRequest(method, endpoint, bytes.NewReader(body))
+	req, err := c.newRequest(method, endpoint, body, headers)
 	if err != nil {
 		return nil, err
 	}
 
-	defer func() {
-		if c.debug {
-			dump(req, res)
-		}
-	}()
+	c.setAuth(req)
+	return c.doRequest(ctx, req)
+}
 
+func (c *Client) requestUnauthenticated(ctx context.Context, method, endpoint string) (*http.Response, error) {
+	req, err := c.newRequest(method, endpoint, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return c.doRequest(ctx, req)
+}
+
+func (c *Client) newRequest(method, endpoint string, body []byte, headers Header) (*http.Request, error) {
+	req, err := http.NewRequest(method, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
+	}
+	return req, nil
+}
+
+func (c *Client) setAuth(req *http.Request) {
+	if len(req.Header.Values("Authorization")) > 0 {
+		return
 	}
 
 	// Set default auth type to `basic`.
@@ -323,9 +371,21 @@ func (c *Client) request(ctx context.Context, method, endpoint string, body []by
 	case string(AuthTypeBasic):
 		req.SetBasicAuth(c.login, c.token)
 	}
+}
 
-	httpClient := &http.Client{Transport: c.transport}
+func (c *Client) doRequest(ctx context.Context, req *http.Request) (*http.Response, error) {
+	var res *http.Response
 
+	defer func() {
+		if c.debug {
+			dump(req, res)
+		}
+	}()
+
+	httpClient := &http.Client{
+		Transport: c.transport,
+		Timeout:   c.timeout,
+	}
 	return httpClient.Do(req.WithContext(ctx))
 }
 
