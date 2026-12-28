@@ -1,6 +1,7 @@
 package md
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -106,4 +107,45 @@ func main\(\) {
 }` + "```\n\n"
 
 	assert.Equal(t, expected, ToJiraMD(jfm))
+}
+
+func TestToJiraMDHyphens(t *testing.T) {
+	cases := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{"issue key", "PROJECT-123", "PROJECT-123"},
+		{"issue keys in a sentence", "See PROJECT-123, (PROJECT-4).", "See PROJECT-123, \\(PROJECT-4\\)."},
+		{"issue key in bold text", "**PROJECT-123**", "*PROJECT-123*"},
+		{"issue key in struck text", "~~PROJECT-123~~", "-PROJECT-123-"},
+		{"issue key in inline code", "`PROJECT-123`", "{{PROJECT-123}}"},
+		{"word", "security-cluster", "security-cluster"},
+		{"word with many hyphens", "a-b-c 2026-01-02", "a-b-c 2026-01-02"},
+		{"non-ASCII word", "ā-ž", "ā-ž"},
+		{"hyphen between spaces", "one - two", "one - two"},
+		{"hyphen between no-break spaces", "a\u00a0-\u00a0b", "a\u00a0\\-\u00a0b"},
+		{"strikethrough", "~~gone~~", "-gone-"},
+		{"struck word with a hyphen as second character", "~~e-mail~~", "-e\\-mail-"},
+		{"Jira strikethrough as text", "a -text- b", "a \\-text\\- b"},
+		{"negative number", "-5", "\\-5"},
+		{"list", "- PROJECT-1\n- b - c", "* PROJECT-1\n* b - c"},
+		{"hyphen at line start", "text\n- more", "text\n\\- more"},
+		{"escaped hyphen at line start", "\\- text", "\\- text"},
+		{"escaped hyphen in a word", "PROJECT\\-123", "PROJECT\\-123"},
+		{"two dashes", "a -- b", "a \\-\\- b"},
+		{"three dashes", "a --- b", "a \\-\\-\\- b"},
+		{"dashes in a word", "a--b", "a\\-\\-b"},
+		{"command flag", "--dry-run", "\\-\\-dry-run"},
+		{"horizontal rule", "---", "----\n"},
+		{"link", "[PROJECT-1 docs](https://my-host.com/a-b)", "[PROJECT-1 docs|https://my-host.com/a-b]"},
+		{"plain URL", "https://my-host.com/a-b", "[https://my-host.com/a-b|https://my-host.com/a-b]"},
+		{"code block", "```\na-b \\- c -d-\n```", "{code}\na-b \\- c -d-\n{code}"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, strings.TrimSuffix(ToJiraMD(tc.input), "\n\n"))
+		})
+	}
 }
