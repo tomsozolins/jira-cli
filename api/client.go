@@ -11,7 +11,11 @@ import (
 	"github.com/ankitpokhrel/jira-cli/pkg/netrc"
 )
 
-const clientTimeout = 15 * time.Second
+const (
+	connectTimeout  = 15 * time.Second
+	requestTimeout  = 2 * time.Minute
+	responseTimeout = 30 * time.Second
+)
 
 var jiraClient *jira.Client
 
@@ -51,7 +55,9 @@ func Client(config jira.Config) *jira.Client {
 
 	jiraClient = jira.NewClient(
 		config,
-		jira.WithTimeout(clientTimeout),
+		jira.WithConnectTimeout(connectTimeout),
+		jira.WithTimeout(requestTimeout),
+		jira.WithResponseTimeout(responseTimeout),
 		jira.WithInsecureTLS(*config.Insecure),
 	)
 
@@ -66,8 +72,14 @@ func GetAPIToken(config jira.Config) string {
 		return apiToken
 	}
 
-	if netrcConfig, _ := netrc.Read(config.Server, config.Login); netrcConfig != nil && netrcConfig.Password != "" {
-		return netrcConfig.Password
+	servers := []string{config.Server}
+	if browseServer := viper.GetString("browse_server"); browseServer != "" && browseServer != config.Server {
+		servers = []string{browseServer, config.Server}
+	}
+	for _, server := range servers {
+		if netrcConfig, _ := netrc.Read(server, config.Login); netrcConfig != nil && netrcConfig.Password != "" {
+			return netrcConfig.Password
+		}
 	}
 
 	if secret, _ := keyring.Get("jira-cli", config.Login); secret != "" {
