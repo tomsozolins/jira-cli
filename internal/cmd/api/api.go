@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 
@@ -129,6 +130,21 @@ func parseRequestMethod(flags query.FlagParser) (string, error) {
 	}
 }
 
+// refuseCommentWrite keeps comment changes in the commands that check the comment author.
+func refuseCommentWrite(method, endpoint string) error {
+	if method == http.MethodGet || method == http.MethodHead {
+		return nil
+	}
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return fmt.Errorf("invalid API path: %w", err)
+	}
+	if strings.Contains(strings.ToLower(parsed.Path), "comment") {
+		return fmt.Errorf("%s on a comment path is refused: use `jira issue comment add`, `edit` or `delete`", method)
+	}
+	return nil
+}
+
 func parseRequestHeaders(values []string, hasBody bool) (jira.Header, error) {
 	if len(values) == 0 && !hasBody {
 		return nil, nil
@@ -159,6 +175,9 @@ func readRequestBody(input string, stdin io.Reader) ([]byte, error) {
 
 func invoke(cmd *cobra.Command, endpoint string) error {
 	opts := parseFlags(cmd.Flags(), cmd.InOrStdin())
+	if err := refuseCommentWrite(opts.method, endpoint); err != nil {
+		return err
+	}
 	client := clientapi.DefaultClient(opts.debug)
 
 	resp, err := client.RequestRaw(cmd.Context(), opts.method, endpoint, opts.body, opts.headers)

@@ -65,6 +65,34 @@ func TestParseRequestMethod(t *testing.T) {
 	}
 }
 
+func TestInvokeRefusesCommentWrites(t *testing.T) {
+	refused := [][]string{
+		{"-X", "DELETE", "/rest/api/2/issue/TEST-1/comment/10"},
+		{"-X", "PUT", "rest/api/3/issue/TEST-1/comment/10", "--input", "-"},
+		{"-X", "PATCH", "/rest/api/2/issue/TEST-1/comment/10"},
+		{"/rest/api/2/issue/TEST-1/comment", "--input", "-"},
+		{"-X", "DELETE", "/rest/api/2/issue/TEST-1/%63omment/10"},
+		{"-X", "DELETE", "/rest/api/2/issue/TEST-1/Comment;a=b/10?x=y"},
+	}
+	for _, args := range refused {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			cmd := NewCmdAPI()
+			cmd.Flags().Bool("debug", false, "")
+			cmd.SetArgs(args)
+			cmd.SetIn(strings.NewReader("{}"))
+
+			assert.ErrorContains(t, cmd.Execute(), "on a comment path is refused")
+		})
+	}
+}
+
+func TestRefuseCommentWriteAllowsOtherRequests(t *testing.T) {
+	assert.NoError(t, refuseCommentWrite(http.MethodGet, "/rest/api/2/issue/TEST-1/comment/10"))
+	assert.NoError(t, refuseCommentWrite(http.MethodHead, "/rest/api/2/issue/TEST-1/comment"))
+	assert.NoError(t, refuseCommentWrite(http.MethodPost, "/rest/api/2/issue/TEST-1/worklog"))
+	assert.NoError(t, refuseCommentWrite(http.MethodPut, "/rest/api/2/issue/TEST-1?notifyUsers=false"))
+}
+
 func TestParseRequestHeaders(t *testing.T) {
 	tests := []struct {
 		name    string
