@@ -17,15 +17,8 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
 
-        # TODO: Remove this override when nixpkgs-unstable has go_1_27 1.27.5 (go.mod needs it).
-        go = pkgs.go_1_27.overrideAttrs (_: {
-          version = "1.27.5";
-          src = pkgs.fetchurl {
-            url = "https://go.dev/dl/go1.27.5.src.tar.gz";
-            hash = "sha256-cri6xmlmaxpycG8HA7q/iTbzFhg6/UzcR5rbKlmzR3k=";
-          };
-        });
-        buildGoModule = pkgs.buildGoModule.override { inherit go; };
+        go = pkgs.go_1_27;
+        buildGoModule = pkgs.buildGo127Module;
 
         version = "1.7.0-unstable-${builtins.substring 0 8 self.lastModifiedDate}";
 
@@ -34,7 +27,7 @@
           src = self // {
             rev = self.rev or self.dirtyRev;
           };
-          vendorHash = "sha256-yjbqzQIjvpl+K/lfimr9gBt17r+Z2C2MkaAChqrZruU=";
+          vendorHash = "sha256-KyoYbny8B56ABEuBVVsQWKlVFZ+/8gL6H7JPHVPze8g=";
           meta = pkgs.jira-cli-go.meta // {
             homepage = "https://github.com/tomsozolins/jira-cli";
             mainProgram = "jira";
@@ -52,7 +45,7 @@
         devShells.default = pkgs.mkShell {
           packages = [
             go
-            (pkgs.golangci-lint.override { buildGo127Module = buildGoModule; })
+            pkgs.golangci-lint
             pkgs.gnumake
           ];
           shellHook = ''
