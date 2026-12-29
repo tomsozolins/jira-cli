@@ -8,7 +8,7 @@ require (
 	github.com/briandowns/spinner v1.23.2
 	github.com/charmbracelet/glamour v1.0.1
 	github.com/cli/safeexec v1.0.1
-	github.com/cloudflare/cloudflared v0.0.0-20261222173754-00b084f2a66c
+	github.com/cloudflare/cloudflared v0.0.0-20261228154811-bd99fa85bd79
 	github.com/fatih/color v1.19.0
 	github.com/gdamore/tcell/v2 v2.13.10
 	github.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510
@@ -35,7 +35,7 @@ require (
 	github.com/aymerick/douceur v0.2.0 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
 	github.com/charmbracelet/lipgloss v1.1.1 // indirect
-	github.com/charmbracelet/x/ansi v0.12.2 // indirect
+	github.com/charmbracelet/x/ansi v0.12.4 // indirect
 	github.com/charmbracelet/x/cellbuf v0.0.15 // indirect
 	github.com/charmbracelet/x/exp/slice v0.1.0 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
@@ -44,7 +44,7 @@ require (
 	github.com/coreos/go-oidc/v3 v3.22.0 // indirect
 	github.com/cpuguy83/go-md2man/v2 v2.0.7 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
-	github.com/dlclark/regexp2/v2 v2.18.0 // indirect
+	github.com/dlclark/regexp2/v2 v2.19.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect

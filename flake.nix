@@ -27,7 +27,7 @@
           src = self // {
             rev = self.rev or self.dirtyRev;
           };
-          vendorHash = "sha256-KyoYbny8B56ABEuBVVsQWKlVFZ+/8gL6H7JPHVPze8g=";
+          vendorHash = "sha256-gibC1tz/Z/dvreskAvBfeFeZOv/lSdt9tqLh0ZUgraw=";
           meta = pkgs.jira-cli-go.meta // {
             homepage = "https://github.com/tomsozolins/jira-cli";
             mainProgram = "jira";
