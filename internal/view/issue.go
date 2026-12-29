@@ -7,7 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/glamour"
+	"charm.land/glamour/v2/styles"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/fatih/color"
 
 	"github.com/ankitpokhrel/jira-cli/internal/cmdutil"
@@ -70,7 +71,7 @@ func (i Issue) Render() error {
 }
 
 // RenderedOut translates raw data to the format we want to display in.
-func (i Issue) RenderedOut(renderer *glamour.TermRenderer) (string, error) {
+func (i Issue) RenderedOut(renderer *TermRenderer) (string, error) {
 	var res strings.Builder
 
 	for _, p := range i.fragments() {
@@ -437,10 +438,7 @@ func (i Issue) footer() string {
 
 // renderPlain renders the issue in plain view.
 func (i Issue) renderPlain(w io.Writer) error {
-	r, err := glamour.NewTermRenderer(
-		glamour.WithStandardStyle("notty"),
-		glamour.WithWordWrap(wordWrap),
-	)
+	r, err := newTermRenderer(styles.NoTTYStyle, colorprofile.NoTTY)
 	if err != nil {
 		return err
 	}

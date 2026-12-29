@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/colorprofile"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/ankitpokhrel/jira-cli/pkg/jira"
@@ -193,4 +194,88 @@ func TestMax(t *testing.T) {
 			assert.Equal(t, tc.expected, max(tc.input[0], tc.input[1]))
 		})
 	}
+}
+
+func TestMDStyle(t *testing.T) {
+	t.Parallel()
+
+	dark := func() bool { return true }
+	light := func() bool { return false }
+
+	cases := []struct {
+		name       string
+		configured string
+		isTTY      bool
+		isDark     func() bool
+		expected   string
+	}{
+		{"dark terminal", "", true, dark, "dark"},
+		{"light terminal", "", true, light, "light"},
+		{"auto in a light terminal", "auto", true, light, "light"},
+		{"not a terminal", "", false, dark, "notty"},
+		{"auto without a terminal", "auto", false, dark, "notty"},
+		{"configured style", "dracula", true, light, "dracula"},
+		{"configured style without a terminal", "dracula", false, light, "dracula"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.expected, mdStyle(tc.configured, tc.isTTY, tc.isDark))
+		})
+	}
+}
+
+func TestTermRendererColors(t *testing.T) {
+	t.Parallel()
+
+	const input = "# Title\n\nSome **bold** text, `code` and a [link](https://example.com).\n\n```go\nfunc main() {}\n```\n"
+
+	const (
+		escape    = "\x1b"
+		color256  = "8;5;"
+		colorTrue = "8;2;"
+	)
+
+	cases := []struct {
+		name     string
+		style    string
+		profile  colorprofile.Profile
+		contains []string
+		excludes []string
+	}{
+		{"true color", "dracula", colorprofile.TrueColor, []string{colorTrue}, nil},
+		{"256 colors", "dracula", colorprofile.ANSI256, []string{color256}, []string{colorTrue}},
+		{"16 colors", "dracula", colorprofile.ANSI, []string{escape}, []string{colorTrue, color256}},
+		{"no colors", "dracula", colorprofile.ASCII, []string{escape}, []string{colorTrue, color256}},
+		{"no terminal", "dracula", colorprofile.NoTTY, nil, []string{escape}},
+		{"plain style without a terminal", "notty", colorprofile.NoTTY, nil, []string{escape}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, err := newTermRenderer(tc.style, tc.profile)
+			assert.NoError(t, err)
+
+			out, err := r.Render(input)
+			assert.NoError(t, err)
+			assert.Contains(t, out, "Title")
+			assert.Contains(t, out, "bold")
+			for _, s := range tc.contains {
+				assert.Contains(t, out, s)
+			}
+			for _, s := range tc.excludes {
+				assert.NotContains(t, out, s)
+			}
+		})
+	}
+}
+
+func TestTermRendererUnknownStyle(t *testing.T) {
+	t.Parallel()
+
+	_, err := newTermRenderer("no-such-style", colorprofile.TrueColor)
+	assert.Error(t, err)
 }
