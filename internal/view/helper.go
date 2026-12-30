@@ -10,13 +10,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"charm.land/glamour/v2"
-	"charm.land/glamour/v2/styles"
 	"github.com/atotto/clipboard"
-	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/glamour"
 	"github.com/fatih/color"
 	"github.com/mgutz/ansi"
-	"github.com/muesli/termenv"
 	"github.com/rivo/tview"
 
 	"github.com/ankitpokhrel/jira-cli/internal/cmdutil"
@@ -92,57 +89,12 @@ func ValidSprintColumns() []string {
 	}
 }
 
-// TermRenderer renders markdown with the colors that the terminal supports.
-type TermRenderer struct {
-	renderer *glamour.TermRenderer
-	profile  colorprofile.Profile
-}
-
 // MDRenderer constructs markdown renderer.
-func MDRenderer() (*TermRenderer, error) {
-	style := mdStyle(os.Getenv("GLAMOUR_STYLE"), !tui.IsNotTTY(), termenv.HasDarkBackground)
-	return newTermRenderer(style, colorprofile.Detect(os.Stdout, os.Environ()))
-}
-
-func newTermRenderer(style string, profile colorprofile.Profile) (*TermRenderer, error) {
-	r, err := glamour.NewTermRenderer(
-		glamour.WithStylePath(style),
+func MDRenderer() (*glamour.TermRenderer, error) {
+	return glamour.NewTermRenderer(
+		glamour.WithEnvironmentConfig(),
 		glamour.WithWordWrap(wordWrap),
 	)
-	if err != nil {
-		return nil, err
-	}
-	return &TermRenderer{renderer: r, profile: profile}, nil
-}
-
-// Render renders markdown for the terminal.
-func (r *TermRenderer) Render(in string) (string, error) {
-	out, err := r.renderer.Render(in)
-	if err != nil {
-		return "", err
-	}
-
-	var b strings.Builder
-	w := colorprofile.Writer{Forward: &b, Profile: r.profile}
-	if _, err := w.WriteString(out); err != nil {
-		return "", err
-	}
-	return b.String(), nil
-}
-
-// mdStyle returns the configured style, or the one that fits the terminal
-// if the style is empty or "auto".
-func mdStyle(configured string, isTTY bool, isDark func() bool) string {
-	switch {
-	case configured != "" && configured != "auto":
-		return configured
-	case !isTTY:
-		return styles.NoTTYStyle
-	case isDark():
-		return styles.DarkStyle
-	default:
-		return styles.LightStyle
-	}
 }
 
 func formatDateTime(dt, format, tz string) string {
