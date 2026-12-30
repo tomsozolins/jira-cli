@@ -4,11 +4,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
-	"charm.land/glamour/v2/styles"
-	"github.com/charmbracelet/colorprofile"
+	"charm.land/glamour/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/fatih/color"
 
 	"github.com/ankitpokhrel/jira-cli/internal/cmdutil"
@@ -19,6 +20,10 @@ import (
 )
 
 const defaultSummaryLength = 73 // +1 to take ellipsis '…' into account.
+
+// Glamour v2 wraps rendered links in OSC 8 sequences, even with its notty
+// style. We'll strip those sequences from plain and piped output.
+var osc8Hyperlink = regexp.MustCompile(`\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)`)
 
 type fragment struct {
 	Body  string
@@ -71,7 +76,7 @@ func (i Issue) Render() error {
 }
 
 // RenderedOut translates raw data to the format we want to display in.
-func (i Issue) RenderedOut(renderer *TermRenderer) (string, error) {
+func (i Issue) RenderedOut(renderer *glamour.TermRenderer) (string, error) {
 	var res strings.Builder
 
 	for _, p := range i.fragments() {
@@ -86,7 +91,7 @@ func (i Issue) RenderedOut(renderer *TermRenderer) (string, error) {
 		}
 	}
 
-	return res.String(), nil
+	return lipgloss.Sprint(res.String()), nil
 }
 
 func (i Issue) String() string {
@@ -438,7 +443,10 @@ func (i Issue) footer() string {
 
 // renderPlain renders the issue in plain view.
 func (i Issue) renderPlain(w io.Writer) error {
-	r, err := newTermRenderer(styles.NoTTYStyle, colorprofile.NoTTY)
+	r, err := glamour.NewTermRenderer(
+		glamour.WithStandardStyle("notty"),
+		glamour.WithWordWrap(wordWrap),
+	)
 	if err != nil {
 		return err
 	}
@@ -446,6 +454,6 @@ func (i Issue) renderPlain(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprint(w, out)
+	_, err = fmt.Fprint(w, osc8Hyperlink.ReplaceAllString(out, ""))
 	return err
 }

@@ -6,17 +6,18 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/styles"
+	"charm.land/lipgloss/v2"
 	"github.com/atotto/clipboard"
-	"github.com/charmbracelet/colorprofile"
 	"github.com/fatih/color"
+	"github.com/mattn/go-isatty"
 	"github.com/mgutz/ansi"
-	"github.com/muesli/termenv"
 	"github.com/rivo/tview"
 
 	"github.com/ankitpokhrel/jira-cli/internal/cmdutil"
@@ -92,57 +93,34 @@ func ValidSprintColumns() []string {
 	}
 }
 
-// TermRenderer renders markdown with the colors that the terminal supports.
-type TermRenderer struct {
-	renderer *glamour.TermRenderer
-	profile  colorprofile.Profile
-}
-
 // MDRenderer constructs markdown renderer.
-func MDRenderer() (*TermRenderer, error) {
-	style := mdStyle(os.Getenv("GLAMOUR_STYLE"), !tui.IsNotTTY(), termenv.HasDarkBackground)
-	return newTermRenderer(style, colorprofile.Detect(os.Stdout, os.Environ()))
-}
-
-func newTermRenderer(style string, profile colorprofile.Profile) (*TermRenderer, error) {
-	r, err := glamour.NewTermRenderer(
-		glamour.WithStylePath(style),
+func MDRenderer() (*glamour.TermRenderer, error) {
+	return glamour.NewTermRenderer(
+		glamour.WithStylePath(mdStyle()),
 		glamour.WithWordWrap(wordWrap),
 	)
-	if err != nil {
-		return nil, err
-	}
-	return &TermRenderer{renderer: r, profile: profile}, nil
 }
 
-// Render renders markdown for the terminal.
-func (r *TermRenderer) Render(in string) (string, error) {
-	out, err := r.renderer.Render(in)
-	if err != nil {
-		return "", err
+// mdStyle preserves Glamour v1's automatic style selection. Glamour v2
+// defaults to dark and no longer chooses a no-color style for piped output.
+func mdStyle() string {
+	if style := os.Getenv("GLAMOUR_STYLE"); style != "" && style != "auto" {
+		return style
 	}
-
-	var b strings.Builder
-	w := colorprofile.Writer{Forward: &b, Profile: r.profile}
-	if _, err := w.WriteString(out); err != nil {
-		return "", err
-	}
-	return b.String(), nil
-}
-
-// mdStyle returns the configured style, or the one that fits the terminal
-// if the style is empty or "auto".
-func mdStyle(configured string, isTTY bool, isDark func() bool) string {
-	switch {
-	case configured != "" && configured != "auto":
-		return configured
-	case !isTTY:
+	if tui.IsNotTTY() {
 		return styles.NoTTYStyle
-	case isDark():
-		return styles.DarkStyle
-	default:
-		return styles.LightStyle
 	}
+
+	// On Unix, Lip Gloss only queries the background when stdin and stdout
+	// are both terminals. We use stdout when stdin was redirected.
+	in := os.Stdin
+	if runtime.GOOS != "windows" && !isatty.IsTerminal(in.Fd()) {
+		in = os.Stdout
+	}
+	if lipgloss.HasDarkBackground(in, os.Stdout) {
+		return styles.DarkStyle
+	}
+	return styles.LightStyle
 }
 
 func formatDateTime(dt, format, tz string) string {
